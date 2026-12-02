@@ -197,6 +197,20 @@ class ActionGate:
         if diff:
             self.audit.append("rule_table", changed_by, "rule_change", diff)
 
+    # ---- 执行结果回写（v0.7：报表指标数据源）----
+    def mark_executed(self, action_id: str, actor: str = "executor"):
+        """执行器回写审计事件：动作已执行（状态机迁移由执行器按状态机自行处理）。"""
+        self.audit.append(action_id, actor, "executed", {})
+
+    def mark_rolled_back(self, action_id: str, success: bool, actor: str = "executor"):
+        """执行器回写审计事件：动作已回滚；success 表示回滚是否成功（报表口径）。"""
+        self.audit.append(action_id, actor, "rolled_back", {"success": bool(success)})
+
+    def metrics(self) -> dict:
+        """合规报表指标（v0.7）：从审计链聚合，只读。"""
+        from .metrics import GateMetrics
+        return GateMetrics(self).report()
+
     # ---- 审批人列表治理（M9）----
     def propose_approver_change(self, change: dict, proposer: str):
         self.registry.propose_change(change, proposer)

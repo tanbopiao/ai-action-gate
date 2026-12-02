@@ -84,6 +84,7 @@ class AuditChain:
         event = {
             "seq": len(self._events) + 1,
             "prev_event_hash": prev,
+            "ts": time.time(),
             "action_ref": action_ref,
             "actor": actor,
             "decision": decision,

@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """AI 动作分级授权与审批闸门 —— 参考实现。
 
-v0.6：补齐三类参考算子——适配器后端（超时/重试/降级 + mock）、
-内置 SOC 出厂规则集（可整体关闭）、审计链文件持久化（数据库留接口）。
-覆盖设计验收口径 1–10、12（见 README 映射表）。
+v0.7：新增合规报表指标聚合（metrics）——从审计链聚合分级覆盖率、
+审批时效 P50/P95、拦截率、回滚成功率、误动作率、金丝雀捕获率、
+批量上限触发次数；审计事件补充时间戳；闸门新增执行结果回写接口。
 """
 
 from .models import (ActionRequest, EvidenceItem, Decision,
@@ -20,5 +20,6 @@ from .audit import AuditChain, AuditSink, FileAuditSink
 from .adapters import (AssetContextAdapter, EventContextAdapter,
                        ResilientBackend, MockCmdbBackend, MockAlertChainBackend)
 from .gate import ActionGate
+from .metrics import GateMetrics, compute_metrics
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
