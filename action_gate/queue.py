@@ -92,5 +92,13 @@ class ApprovalQueue:
         del self._items[best_idx]
         return best[2]
 
+    def resubmit(self, req: ActionRequest) -> (bool, str):
+        """修改后重新入队（A10 收口）：移除原条目与指纹后重新提交，避免被去重拦截或重复排队。"""
+        fp = self._fingerprint(req)
+        self._fingerprints.discard(fp)
+        self._items = deque(item for item in self._items
+                            if self._fingerprint(item[2]) != fp)
+        return self.submit(req)
+
     def size(self) -> int:
         return len(self._items)

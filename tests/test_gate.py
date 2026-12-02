@@ -311,6 +311,17 @@ class TestGate(unittest.TestCase):
         expired = gate.check_suspensions()
         self.assertIn("a1", expired)
 
+    def test_modify_requeues(self):
+        """A10 修复：修改后自动重新分级并重新入队，不悬死在 classified。"""
+        gate = mk_gate()
+        gate.propose_approver_change({"op": "add", "approver_id": "alice", "independent_credential": True}, "p")
+        gate.confirm_approver_change("q")
+        gate.submit(mk_req())  # L2 → pending_approval
+        self.assertEqual(gate.engine.state("a1"), "pending_approval")
+        gate.modify("a1", "alice")
+        self.assertEqual(gate.engine.state("a1"), "pending_approval")
+        self.assertEqual(gate.queue.size(), 1)  # 重新入队且不重复
+
     def test_full_flow_L2(self):
         """端到端：高危动作 → 分级 L2 → 入队 → 双人审批 → 执行。"""
         gate = mk_gate()

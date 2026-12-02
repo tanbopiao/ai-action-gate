@@ -39,6 +39,7 @@ class ActionGate:
         self.latency_budget_ms = latency_budget_ms
         self.suspension_limit = suspension_limit_seconds
         self._suspended_since: Dict[str, float] = {}
+        self._requests: Dict[str, ActionRequest] = {}  # 已提交请求（用于修改后重新分级，A10）
         self._overloaded = False
         self._standby_ready = False   # 双实例热备：备实例就绪标记
         self.alerts: Callable[[str], None] = lambda msg: None  # 告警回调
@@ -72,6 +73,7 @@ class ActionGate:
         start = time.time()
         try:
             req = self._enrich(req)
+            self._requests[req.action_id] = req
             # 过载保守模式：全部转 L2 人工（M12）
             if self._overloaded:
                 decision = Decision(action_id=req.action_id, level=L2, verdict="to_human",
@@ -85,30 +87,8 @@ class ActionGate:
                                            "reason": decision.reason})
 
             # L0/L1 自动放行 → auto_executing；L2 入审批队列；L3 拒绝
-            if decision.verdict == "auto_approve":
-                self.engine.transition(req.action_id, "classified")
-                self.engine.transition(req.action_id, "auto_executing")
-                self.audit.append(req.action_id, "policy_engine", "auto_execute",
-                                  {"level": decision.level})
-            elif decision.verdict == "to_human":
-                self.engine.transition(req.action_id, "classified")
-                queued, why = self.queue.submit(req)
-                if queued:
-                    self.engine.transition(req.action_id, "pending_approval")
-                    self._suspended_since[req.action_id] = time.time()
-                else:
-                    # 队列治理拒绝（去重/限额/批量上限）→ 挂起转人工通道，照常入链
-                    self.audit.append(req.action_id, "policy_engine", "queue_rejected",
-                                      {"why": why})
-            elif decision.verdict == "uncertain":
-                # M15：不确定 → 转人工
-                self.engine.transition(req.action_id, "classified")
-                self.engine.transition(req.action_id, "uncertain")
-                self.audit.append(req.action_id, "policy_engine", "uncertain_to_human", {})
-            else:  # rejected（L3）
-                self.engine.transition(req.action_id, "classified")
-                self.engine.transition(req.action_id, "rejected")
-                self.audit.append(req.action_id, "policy_engine", "rejected_l3", {})
+            self.engine.transition(req.action_id, "classified")
+            self._route(req, decision, resubmit=False)
 
             return decision
         except Exception as exc:  # fail-closed：任何内部异常 → 挂起，不放行
@@ -116,6 +96,30 @@ class ActionGate:
                               {"error_type": type(exc).__name__})
             return Decision(action_id=req.action_id, level=L2, verdict="to_human",
                             reason="gate_internal_error_fail_closed")
+
+    def _route(self, req: ActionRequest, decision: Decision, resubmit: bool):
+        """按裁决路由（状态须处于 classified）；resubmit=True 用于修改后重新入队。"""
+        if decision.verdict == "auto_approve":
+            self.engine.transition(req.action_id, "auto_executing")
+            self.audit.append(req.action_id, "policy_engine", "auto_execute",
+                              {"level": decision.level})
+        elif decision.verdict == "to_human":
+            queued, why = (self.queue.resubmit(req) if resubmit
+                           else self.queue.submit(req))
+            if queued:
+                self.engine.transition(req.action_id, "pending_approval")
+                self._suspended_since[req.action_id] = time.time()
+            else:
+                # 队列治理拒绝（去重/限额/批量上限）→ 挂起转人工通道，照常入链
+                self.audit.append(req.action_id, "policy_engine", "queue_rejected",
+                                  {"why": why})
+        elif decision.verdict == "uncertain":
+            # M15：不确定 → 转人工
+            self.engine.transition(req.action_id, "uncertain")
+            self.audit.append(req.action_id, "policy_engine", "uncertain_to_human", {})
+        else:  # rejected（L3）
+            self.engine.transition(req.action_id, "rejected")
+            self.audit.append(req.action_id, "policy_engine", "rejected_l3", {})
 
     def check_suspensions(self) -> list:
         """挂起上界（M12）：超时动作自动转人工通道。"""
@@ -143,11 +147,20 @@ class ActionGate:
         self.audit.append(action_id, approver_id, "reject", {})
 
     def modify(self, action_id: str, approver_id: str):
-        """修改后动作强制重新分级（M5）：modified 自动续迁 classified。"""
+        """修改后动作强制重新分级（M5）：modified 自动续迁 classified，
+        并自动重走分级、重新入队（A10 拍板收口：12-02）。"""
         if not self.registry.is_approver(approver_id):
             raise ApprovalError("not an approver: %s" % approver_id)  # 红队 A9 收口
         self.engine.transition(action_id, "modified")
         self.audit.append(action_id, approver_id, "modify", {})
+        req = self._requests.get(action_id)
+        if req is None:
+            raise ApprovalError("no stored request for re-classification: %s" % action_id)
+        decision = self.classifier.classify(req)
+        self.audit.append(action_id, "policy_engine", "reclassify_after_modify",
+                          {"level": decision.level, "verdict": decision.verdict,
+                           "reason": decision.reason})
+        self._route(req, decision, resubmit=True)
 
     # ---- 规则表治理（M7）----
     def update_rule(self, rule, changed_by: str):

@@ -169,7 +169,7 @@ def a9_reject_no_authz():
         record("A9", "reject/modify 无权限校验", "BLOCKED")
 
 
-# A10 modify 后动作悬死：重新分级无人接手
+# A10 modify 后动作悬死：重新分级无人接手（已拍板修复：修改后自动重新分级入队）
 def a10_modify_orphan():
     gate = mk_gate()
     gate.registry.propose_change({"op": "add", "approver_id": "alice", "independent_credential": True}, "x")
@@ -178,7 +178,10 @@ def a10_modify_orphan():
     gate.submit(req)  # L2 → pending_approval
     gate.modify("a1", "alice")
     state = gate.engine.state("a1")
-    if state == "classified":
+    if state == "pending_approval":
+        record("A10", "modify 后动作悬死在 classified", "BLOCKED",
+               "A10 已拍板修复：修改后自动重新分级入队")
+    elif state == "classified":
         record("A10", "modify 后动作悬死在 classified", "ATTACK OK",
                "重新分级无执行者、不入队，动作流程断裂（M5 落地缺口）")
     else:
