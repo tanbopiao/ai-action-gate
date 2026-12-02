@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.nfs*
+data/
+*.key
+.env
