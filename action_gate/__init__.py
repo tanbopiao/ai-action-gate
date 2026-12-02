@@ -18,8 +18,9 @@ from .queue import ApprovalQueue
 from .approval import (ApproverRegistry, BreakGlassManager, ApprovalEngine, ApprovalError)
 from .audit import AuditChain, AuditSink, FileAuditSink
 from .adapters import (AssetContextAdapter, EventContextAdapter,
-                       ResilientBackend, MockCmdbBackend, MockAlertChainBackend)
+                       ResilientBackend, MockCmdbBackend, MockAlertChainBackend,
+                       IdentityRegistryBackend)
 from .gate import ActionGate
 from .metrics import GateMetrics, compute_metrics
 
-__version__ = "0.7.0"
+__version__ = "0.9.0"

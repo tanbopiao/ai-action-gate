@@ -34,6 +34,18 @@ class AssetContextAdapter:
         self._cache_time[asset_id] = now
         return tier
 
+    def get_tier_source(self, asset_id: str) -> Optional[str]:
+        """返回等级依据来源（如身份编码）；后端不支持时返回 None（v0.9）。"""
+        if self._backend is None:
+            return None
+        getter = getattr(self._backend, "get_tier_source", None)
+        if getter is None:
+            return None
+        try:
+            return getter(asset_id)
+        except Exception:
+            return None
+
 
 class EventContextAdapter:
     """事件上下文适配器：拉原始告警链；不可达返回 None（缺上下文不允许自动放行）。"""
@@ -106,6 +118,26 @@ class MockCmdbBackend:
         if self._fail:
             raise ConnectionError("cmdb unavailable")
         return self._tiers.get(asset_id)
+
+
+class IdentityRegistryBackend:
+    """身份登记表对接算子（v0.9）：资产等级由身份编码登记表给出，
+    不依赖外部资产系统实时查询；等级来源可追溯至身份编码。
+
+    tiers 结构：{asset_id: {"tier": "core"|"general", "identity_code": "1.2.156..."}}
+    未登记资产返回 None（调用方按最高等级 fail-closed 处理）。
+    """
+
+    def __init__(self, tiers: Optional[dict] = None):
+        self._tiers = tiers or {}
+
+    def get_asset_tier(self, asset_id: str):
+        entry = self._tiers.get(asset_id)
+        return entry["tier"] if entry else None
+
+    def get_tier_source(self, asset_id: str):
+        entry = self._tiers.get(asset_id)
+        return entry["identity_code"] if entry else None
 
 
 class MockAlertChainBackend:

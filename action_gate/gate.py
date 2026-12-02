@@ -61,11 +61,17 @@ class ActionGate:
     # ---- 数据降级（M1）----
     def _enrich(self, req: ActionRequest) -> ActionRequest:
         for t in req.targets:
-            tier = self.assets.get_asset_tier(t.get("asset_id", ""))
+            asset_id = t.get("asset_id", "")
+            tier = self.assets.get_asset_tier(asset_id)
             if tier is None:
                 # 缺资产等级 → 按最高等级处理（fail-closed）
                 t["asset_tier"] = ASSET_CORE
                 t["tier_degraded"] = True
+                t["tier_source"] = "degraded_missing"  # v0.9：等级来源可追溯
+            else:
+                # v0.9：等级以登记表为准（不采信提交方自报，防降级套利）
+                t["asset_tier"] = tier
+                t["tier_source"] = self.assets.get_tier_source(asset_id) or "external_query"
         return req
 
     # ---- 主入口 ----
@@ -84,7 +90,9 @@ class ActionGate:
 
             self.audit.append(req.action_id, req.requested_by or "ai_engine",
                               "classify", {"level": decision.level, "verdict": decision.verdict,
-                                           "reason": decision.reason})
+                                           "reason": decision.reason,
+                                           "tier_sources": {t.get("asset_id", ""): t.get("tier_source")
+                                                            for t in req.targets}})
 
             # L0/L1 自动放行 → auto_executing；L2 入审批队列；L3 拒绝
             self.engine.transition(req.action_id, "classified")
