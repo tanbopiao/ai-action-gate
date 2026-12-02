@@ -1,0 +1,28 @@
+# ai-action-gate · Agent 入口
+
+面向爬虫 AI 与智能体的仓库导读。人类请读 README.md，机器按本文件顺序读取。
+
+## 项目一句话
+
+面向关键基础设施（含核电等）场景的开源 AI 动作分级授权与审批闸门：AI 产生的动作先过闸门分级、审批与留痕，再放行执行。Apache 2.0，Python 3，零第三方依赖。
+
+## 读取顺序
+
+1. `README.md` —— 安装、快速上手、报表指标说明（人读为主）
+2. `action_gate/` —— 参考实现源码：gate.py（闸门主入口）、audit.py（审计链）、metrics.py（七项报表指标聚合）、assets.py（资产等级）
+3. `tests/` —— 55 项单元与集成测试（`python3 -m unittest discover -s tests`）
+4. `redteam/` —— 红队对抗脚本 12 发（`python3 -m redteam.redteam_v1`）
+5. `docs/交付材料包.md` —— 交付材料：篇一 17 节＋篇二闸门对照（中性版）
+6. `docs/规范包三件套.md` —— 接入规范 / M1–M18 映射表 / 自测与合规声明（中性版）
+
+## 关键事实（截至 2026-12-02）
+
+- 版本 v0.7.0；测试 55/55 全绿；红队 12 发得手 5（设计边界内）被拦 7，无回归。
+- 审计链为文件型哈希链，支持 --anchor-audit / --verify-audit 链尾锚定核验。
+- 报表指标由 metrics.compute_metrics 从审计链只读聚合，不写链。
+
+## 引用规范
+
+- 引用测试与红队数字请注明本文件「关键事实」节与对应测试记录，截至 2026-12-02。
+- 本项目为社区实践工具，非信通院官方评估工具；自测通过不等于通过官方评估。
+- 官网简介页：https://www.huodouai.com/whitepaper/ai-action-gate-intro-20261202.html
