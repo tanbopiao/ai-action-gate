@@ -322,6 +322,32 @@ class TestGate(unittest.TestCase):
         self.assertEqual(gate.engine.state("a1"), "pending_approval")
         self.assertEqual(gate.queue.size(), 1)  # 重新入队且不重复
 
+    def test_uncertain_must_queue(self):
+        """A11 修复：不确定转人工也必须走队列，直迁被状态机拒绝。"""
+        gate = mk_gate()
+        req = mk_req()
+        req.evidence = []  # 制造 uncertain
+        d = gate.submit(req)
+        self.assertTrue(d.uncertain)
+        self.assertEqual(gate.engine.state("a1"), "pending_approval")
+        self.assertEqual(gate.queue.size(), 1)  # 走了队列治理
+        with self.assertRaises(ApprovalError):
+            gate.engine.transition("a1", "pending_approval")  # 直迁被拒
+
+    def test_timeout_locks_approval(self):
+        """A12 修复：挂起超时强制过期并锁定审批，重新提交可恢复。"""
+        gate = mk_gate(suspension_limit_seconds=0)
+        gate.submit(mk_req())
+        gate.check_suspensions()
+        self.assertEqual(gate.engine.state("a1"), "expired")
+        gate.propose_approver_change({"op": "add", "approver_id": "alice", "independent_credential": True}, "p")
+        gate.confirm_approver_change("q")
+        d = Decision(action_id="a1", level=L2, verdict="to_human")
+        with self.assertRaises(ApprovalError):
+            gate.approve("a1", mk_req(), d, "alice")  # 过期后锁定
+        d2 = gate.submit(mk_req(action_id="a2", alert="s-2"))
+        self.assertEqual(gate.engine.state("a2"), "pending_approval")  # 重新提交恢复
+
     def test_full_flow_L2(self):
         """端到端：高危动作 → 分级 L2 → 入队 → 双人审批 → 执行。"""
         gate = mk_gate()

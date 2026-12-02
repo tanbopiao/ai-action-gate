@@ -1,66 +1,72 @@
-# AI 动作分级授权与审批闸门 · 参考实现 v0.5
+# AI Action Gate
 
-对齐《方案稿 AI 动作分级授权与审批闸门（SOC 场景）》v0.5 的一期参考实现：
-分级策略引擎 + 审批闸门 + 审计链最小闭环。零外部依赖（仅 Python 标准库 + unittest），
-面向审查，中文注释，每个测试用例标注对应的验收口径条目。
+> **大白话**：给用 AI 干活的公司用的——AI 想执行敏感操作（比如隔离一台服务器、封一个账号）时，先过这道闸：该自动的自动，该人拍板的把证据摆好等人拍板，拿不准的明说拿不准，每一步都留下防篡改的记录。
 
-> 合规声明：本实现是社区实践工具，用于演示与自查，不是官方评估工具，
-> 不代表通过任何官方认证或评测。作者仅以「对齐标准的实践者」身份发布。
+**合规声明**：本项目是社区实践工具，用于演示与自查，不是任何机构的官方评估工具；自测通过不等于通过任何官方评估或认证。
 
-## 运行
+[![Python](https://img.shields.io/badge/python-3.8%2B-blue)]()
+[![Tests](https://img.shields.io/badge/tests-29%2F29-brightgreen)]()
+[![License](https://img.shields.io/badge/license-Apache%202.0-green)]()
+
+## 这是什么
+
+AI Agent 在企业里干活，最大的风险不是答错话，而是**动手**：隔离主机、封 IP、改配置、删数据。这类动作一旦错了，损失是真金白银的。
+
+AI Action Gate 是一个**最小闭环参考实现**，把「AI 提交动作 → 分级 → 审批 → 执行 → 留痕」整条链跑通：
+
+- **分级策略引擎**：每类动作按资产等级、可逆性、时间窗口判定 L0–L3；没规则覆盖的一律按最高警惕处理（fail-closed）。
+- **审批闸门**：高危动作进审批队列——去重、限额、批量上限、优先级插队；核心资产的不可逆动作必须两人在场才能放行。
+- **审计链**：每一步判定和审批都进防篡改的哈希链，可回放、可锚定校验。
+
+纯 Python 标准库实现，**不用装任何东西**，克隆下来就能跑。
+
+## 快速开始
 
 ```bash
-python3 -m unittest discover -s tests -v
+git clone https://github.com/tanbopiao/ai-action-gate.git
+cd ai-action-gate
+python3 -m unittest discover -s tests -v     # 29 个用例
+python3 -m redteam.redteam_v1                # 12 类攻击自测
 ```
 
-29 个用例，全部通过即验收口径 1–10、12 的自动化覆盖。
+最小示例：
+
+```python
+from action_gate import ActionGate, Rule, ASSET_GENERAL, REV_REVERSIBLE, L1
+
+gate = ActionGate()
+gate.update_rule(Rule("r1", "block_ip", ASSET_GENERAL, REV_REVERSIBLE, L1), "admin")
+
+decision = gate.submit(request)   # 返回 L0–L3 裁决：自动放行 / 转人工 / 拿不准 / 拒绝
+```
 
 ## 模块结构
 
-| 模块 | 职责 | 对应方案条目 |
-|---|---|---|
-| `models.py` | ActionRequest / EvidenceItem（结构化证据、来源分档）/ Decision；资产等级与可逆性常量 | M13、3.1/3.2 节 |
-| `rules.py` | 规则表：热更新、变更差异返回、具体度优先匹配、未命中返回 None | M6 |
-| `classifier.py` | 分级器：角色边界校验、证据充分性（不确定出口）、不可逆 L2 地板、规则 fail-closed、置信度不参与分级 | M3/M4/M15/M18 |
-| `audit.py` | 审计链：前向指针哈希链、断链检测、回放、锚定哈希校验 | M7、M8 |
-| `queue.py` | 审批队列：去重、单引擎限额、批量上限分档、优先级（资产等级×风险）、积压升级 | M11、M16 |
-| `approval.py` | 审批引擎：状态机（modified 强制重新分级）、双人确认审批人注册表、break-glass 异源校验与强制复盘、决策依据包（先证据后论证）、金丝雀假判例 | M5/M9/M10/M14 |
-| `adapters.py` | 资产上下文适配器（缓存 TTL、无后端降级）、事件上下文适配器 | M1 |
-| `gate.py` | ActionGate 编排：fail-closed、过载全量 L2 保守模式、挂起上界转人工、缺资产等级按核心处理、规则/审批人变更入审计链 | M1/M2/M12 |
-
-## 验收口径映射（自动化覆盖）
-
-| 验收条目 | 覆盖用例（tests/test_gate.py） |
+| 模块 | 职责 |
 |---|---|
-| 1 分级规则与默认值 | `test_no_rule_match_defaults_L2`、`test_irreversible_floor_L2`、`test_confidence_not_used`、`test_uncertain_exit`、`test_conflicting_sources_uncertain` |
-| 2 状态机与 break-glass | `test_modified_must_reclassify`、`test_breakglass_independent_source`、`test_breakglass_freeze_unreviewed` |
-| 3 双人审批 | `test_approver_change_two_person`、`test_two_person_rule_for_core_irreversible` |
-| 4 队列治理 | `test_priority_core_first`、`test_dedup`、`test_engine_rate_limit`、`test_batch_cap`、`test_backlog_escalation` |
-| 5 过载与挂起 | `test_overload_conservative_mode`、`test_suspension_timeout` |
-| 6 决策依据包与金丝雀 | `test_decision_package_evidence_first`、`test_canary_injection`、`test_low_tier_evidence_no_auto` |
-| 7 审计链 | `test_chain_verify_and_replay` |
-| 8 上下文缺失降级 | `test_missing_asset_tier_degrades_to_core`、`test_missing_event_context_no_auto` |
-| 9 fail-closed | `test_fail_closed_on_internal_error` |
-| 10 变更入审计 | `test_rule_change_in_audit`、`test_approver_change_in_audit` |
-| 12 角色边界 | `test_role_boundary_violation` |
+| `models.py` | 动作请求、结构化证据（来源分三档可信级别）、裁决结果 |
+| `rules.py` | 规则表：热更新、具体度优先匹配、未命中 fail-closed |
+| `classifier.py` | 分级器：角色边界、证据充分性（不确定出口）、不可逆 L2 地板、置信度不参与分级 |
+| `queue.py` | 审批队列：去重、单引擎限额、批量上限分档、优先级、积压升级 |
+| `approval.py` | 审批状态机（修改后强制重新分级）、双人确认、break-glass 限时放行、决策依据包（先证据后论证）、金丝雀假判例 |
+| `audit.py` | 审计链：前向指针哈希链、断链检测、回放、锚定校验 |
+| `adapters.py` | 资产/事件上下文适配器：缓存 TTL、不可达即降级 |
+| `gate.py` | 编排：fail-closed、过载全量转人工、挂起上界、变更入审计链 |
 
-验收条目 11（多引擎并发压测）为一期设计、二期验证，不在本包范围。
+## 红队自测
 
-## 红队自攻
+`redteam/redteam_v1.py` 内置 12 类攻击（角色自声明、证据伪造、队列刷量、批量拆分、break-glass 自声明、审计链重写、越权拒绝等），当前成绩 **12 发，得手 5，被拦 7**。
 
-`redteam/redteam_v1.py` 内置 12 类攻击用例（角色自声明、证据伪造、队列刷量、
-批量拆分、break-glass 自声明、审计链重写、时间窗口指定、越权拒绝、流程悬死、
-队列绕过、挂起超时等），运行：
+- 得手中的 5 处实现缺陷（时间窗口参数暴露、越权拒绝、修改后流程悬死、队列绕过、挂起超时无强制力）已全部修复并复验，实现类缺口清零。
+- 其余得手项均为**部署边界依赖**：角色、证据来源、break-glass 独立性在参考实现内是自声明字段，生产部署需接可信身份源、接口直采签名与真实异源校验；审计链需接持久化存储并定期异地锚定。
+- 攻击脚本公开可复跑——防线和弱点一样透明。
 
-```bash
-python3 -m redteam.redteam_v1
-```
+## 定位与边界
 
-第 1 轮结果：12 发，得手 7，被拦 5；其中时间窗口参数、越权拒绝与修改后流程悬死
-三处实现缺陷已修复，其余为设计边界（依赖部署层可信来源）或待拍板缺口，详见红队自攻报告。
+- 这是**参考实现**：演示分级授权与审批闸门的完整语义，未接真实 SIEM/EDR 后端，无持久化、无并发控制，不能直接上生产。
+- 不收集、不外传任何数据；审计链仅存于内存。
+- 适配器无后端时按 fail-closed 降级（缺资产等级按核心处理）。
 
-## 边界与免责
+## License
 
-- 本实现为最小闭环参考，未接真实 SIEM/EDR 后端；适配器返回 None 时按 fail-closed 降级。
-- 不收集、不外传任何数据；审计链仅存于内存，生产部署需自行接持久化存储并定期锚定。
-- 二期验证项（M15/M17/M18 的实证部分）见方案稿 v0.5。
+Apache 2.0

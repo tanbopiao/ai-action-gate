@@ -114,9 +114,18 @@ class ActionGate:
                 self.audit.append(req.action_id, "policy_engine", "queue_rejected",
                                   {"why": why})
         elif decision.verdict == "uncertain":
-            # M15：不确定 → 转人工
-            self.engine.transition(req.action_id, "uncertain")
+            # M15：不确定 → 转人工；A11 收口：同样必须走队列治理
             self.audit.append(req.action_id, "policy_engine", "uncertain_to_human", {})
+            queued, why = (self.queue.resubmit(req) if resubmit
+                           else self.queue.submit(req))
+            if queued:
+                self.engine.transition(req.action_id, "pending_approval")
+                self._suspended_since[req.action_id] = time.time()
+                self.audit.append(req.action_id, "policy_engine",
+                                  "queued_via_manual_channel", {})
+            else:
+                self.audit.append(req.action_id, "policy_engine", "queue_rejected",
+                                  {"why": why})
         else:  # rejected（L3）
             self.engine.transition(req.action_id, "rejected")
             self.audit.append(req.action_id, "policy_engine", "rejected_l3", {})
@@ -127,7 +136,11 @@ class ActionGate:
         expired = [aid for aid, since in self._suspended_since.items()
                    if now - since > self.suspension_limit]
         for aid in expired:
-            self.audit.append(aid, "gate", "suspension_timeout_to_human", {})
+            try:
+                self.engine.transition(aid, "expired")  # A12 收口：超时锁定审批
+            except ApprovalError:
+                pass  # 状态已迁移（如已被审批/拒绝），无需重复锁定
+            self.audit.append(aid, "gate", "suspension_timeout_expired", {})
             del self._suspended_since[aid]
         return expired
 

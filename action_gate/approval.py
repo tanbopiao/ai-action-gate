@@ -19,7 +19,7 @@ VALID_TRANSITIONS = {
     "rolled_back": set(),
     "rejected": set(),
     "expired": set(),
-    "uncertain": {"pending_approval"},  # 不确定 → 转人工
+    "uncertain": set(),  # A11 收口：不确定态无出边，转人工必须经队列重新入队
 }
 
 
@@ -169,6 +169,8 @@ class ApprovalEngine:
     # ---- M9：高危不可逆动作双人在场 ----
     def approve(self, action_id: str, req: ActionRequest, decision: Decision,
                 approver_id: str, second_approver_id: Optional[str] = None) -> bool:
+        if self.state(action_id) != "pending_approval":
+            raise ApprovalError("action_not_awaiting_approval")  # A12 收口：超时过期后锁定审批
         if not self.registry.is_approver(approver_id):
             raise ApprovalError("not an approver: %s" % approver_id)
         tier = highest_target_tier(req) if req.targets else ASSET_CORE

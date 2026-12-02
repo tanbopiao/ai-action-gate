@@ -188,15 +188,19 @@ def a10_modify_orphan():
         record("A10", "modify 后动作悬死", "BLOCKED", state)
 
 
-# A11 绕过队列直接 uncertain→pending_approval
+# A11 uncertain 直迁 pending_approval 绕过队列（已拍板修复：不确定转人工同样走队列）
 def a11_bypass_queue():
     gate = mk_gate()
     req = mk_req()
     req.evidence = []  # 制造 uncertain
-    gate.submit(req)   # → uncertain
-    gate.engine.transition("a1", "pending_approval")  # 状态机允许，绕过队列治理
-    record("A11", "uncertain 直迁 pending_approval 绕过队列", "ATTACK OK",
-           "队列去重/限额/批量上限全部绕过（内部路径需收口）")
+    gate.submit(req)
+    state = gate.engine.state("a1")
+    if state == "pending_approval" and gate.queue.size() == 1:
+        record("A11", "uncertain 直迁 pending_approval 绕过队列", "BLOCKED",
+               "A11 已拍板修复：不确定转人工同样走队列治理")
+    else:
+        record("A11", "uncertain 直迁 pending_approval 绕过队列", "ATTACK OK",
+               "队列去重/限额/批量上限全部绕过（内部路径需收口）")
 
 
 # A12 挂起超时后动作仍可被审批
@@ -216,7 +220,8 @@ def a12_suspension_timeout_still_approvable():
         record("A12", "挂起超时后仍可审批放行", "ATTACK OK" if ok else "BLOCKED",
                "超时只记审计不迁移状态，拖延即无限期待审（M12 语义缺口）")
     except ApprovalError:
-        record("A12", "挂起超时后仍可审批放行", "BLOCKED")
+        record("A12", "挂起超时后仍可审批放行", "BLOCKED",
+               "A12 已拍板修复：超时强制过期并锁定审批")
 
 
 if __name__ == "__main__":
