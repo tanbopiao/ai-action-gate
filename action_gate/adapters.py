@@ -51,3 +51,71 @@ class EventContextAdapter:
             return self._backend.get_alert_chain(alert_id)
         except Exception:
             return None
+
+
+# ---- 参考对接算子（v0.6 第一阶段）：超时 / 重试 / 降级 + mock 示例 ----
+
+class ResilientBackend:
+    """弹性后端包装算子：给任意后端加超时预算、有限重试与降级。
+
+    - timeout_s：单次调用时间预算；由被包装后端配合实现（本包装用时间戳
+      计量，超时即视为本次失败，不再等待）。
+    - max_retries：失败后的额外重试次数（指数退避）。
+    - 全部尝试失败 → 返回 None（降级），调用方按 fail-closed 处理。
+    凭据不经过本算子传递：后端自行从独立凭据存储读取（M1 凭据隔离）。
+    """
+
+    def __init__(self, base, max_retries: int = 2, backoff_s: float = 0.05,
+                 timeout_s: float = 2.0):
+        self._base = base
+        self.max_retries = max_retries
+        self.backoff_s = backoff_s
+        self.timeout_s = timeout_s
+
+    def _call(self, method: str, arg: str):
+        deadline = time.time() + self.timeout_s
+        last_err = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                result = getattr(self._base, method)(arg)
+                if time.time() > deadline:
+                    return None  # 超时预算耗尽 → 降级
+                return result
+            except Exception as exc:  # 重试后仍失败 → 降级
+                last_err = exc
+                if attempt < self.max_retries:
+                    time.sleep(self.backoff_s * (2 ** attempt))
+        return None
+
+    def get_asset_tier(self, asset_id: str):
+        return self._call("get_asset_tier", asset_id)
+
+    def get_alert_chain(self, alert_id: str):
+        return self._call("get_alert_chain", alert_id)
+
+
+class MockCmdbBackend:
+    """CMDB 参考对接算子（mock 示例）：生产环境替换为真实 CMDB API 客户端，
+    凭据从独立存储读取，不进代码库。"""
+
+    def __init__(self, tiers: Optional[dict] = None, fail: bool = False):
+        self._tiers = tiers or {}
+        self._fail = fail
+
+    def get_asset_tier(self, asset_id: str):
+        if self._fail:
+            raise ConnectionError("cmdb unavailable")
+        return self._tiers.get(asset_id)
+
+
+class MockAlertChainBackend:
+    """告警链参考对接算子（mock 示例）：生产环境替换为 SIEM/告警平台客户端。"""
+
+    def __init__(self, chains: Optional[dict] = None, fail: bool = False):
+        self._chains = chains or {}
+        self._fail = fail
+
+    def get_alert_chain(self, alert_id: str):
+        if self._fail:
+            raise ConnectionError("alert platform unavailable")
+        return self._chains.get(alert_id)

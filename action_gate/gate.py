@@ -176,6 +176,18 @@ class ActionGate:
         self._route(req, decision, resubmit=True)
 
     # ---- 规则表治理（M7）----
+    def install_default_soc_rules(self, changed_by: str = "system"):
+        """整体安装出厂规则集，变更差异入审计链（v0.6）。"""
+        from .rules import install_default_rules
+        for diff in install_default_rules(self.rules, changed_by):
+            self.audit.append("rule_table", changed_by, "rule_change", diff)
+
+    def remove_default_soc_rules(self, changed_by: str = "system"):
+        """整体卸载出厂规则集（可整体关闭），变更差异入审计链（v0.6）。"""
+        from .rules import remove_default_rules
+        for diff in remove_default_rules(self.rules, changed_by):
+            self.audit.append("rule_table", changed_by, "rule_change", diff)
+
     def update_rule(self, rule, changed_by: str):
         diff = self.rules.upsert(rule, changed_by)
         self.audit.append("rule_table", changed_by, "rule_change", diff)

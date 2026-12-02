@@ -6,7 +6,8 @@
 """
 
 from typing import Dict, List, Optional, Tuple
-from .models import L0, L1, L2, L3, ASSET_CORE, ASSET_IMPORTANT, ASSET_GENERAL
+from .models import (L0, L1, L2, L3, ASSET_CORE, ASSET_IMPORTANT, ASSET_GENERAL,
+                     REV_REVERSIBLE)
 
 # 通配符
 ANY = "*"
@@ -92,3 +93,36 @@ class RuleTable:
 
     def all_rules(self) -> List[Rule]:
         return list(self._rules.values())
+
+
+# ---- 出厂默认规则集（v0.6 第一阶段）----
+# 设计原则：只读放行、一般资产可逆处置降一档、其余不配规则（未命中仍 fail-closed L2）。
+# 可整体安装/卸载；卸载后回到纯 fail-closed。规则变更仍走 M7 治理（入审计链）。
+
+DEFAULT_SOC_RULES: List[Rule] = [
+    # 只读查询：全资产、可逆 → L0 自动放行
+    Rule("soc-default-query-log", "query_log", ANY, REV_REVERSIBLE, L0),
+    # 一般资产的可逆处置 → L1 自动放行（重要/核心资产不配规则 → fail-closed L2）
+    Rule("soc-default-block-ip", "block_ip", ASSET_GENERAL, REV_REVERSIBLE, L1),
+    Rule("soc-default-isolate-host", "isolate_host", ASSET_GENERAL, REV_REVERSIBLE, L1),
+    # 账号禁用（部分可逆，影响业务）与网段隔离（影响面大）→ 不自动放行，转人工
+    Rule("soc-default-disable-account", "disable_account", ANY, ANY, L2),
+    Rule("soc-default-isolate-segment", "isolate_segment", ANY, ANY, L2),
+]
+
+DEFAULT_SOC_RULE_IDS = [r.rule_id for r in DEFAULT_SOC_RULES]
+
+
+def install_default_rules(rule_table: RuleTable, changed_by: str = "system") -> List[dict]:
+    """整体安装出厂规则集；返回逐条变更差异（调用方负责入审计链）。"""
+    return [rule_table.upsert(r, changed_by) for r in DEFAULT_SOC_RULES]
+
+
+def remove_default_rules(rule_table: RuleTable, changed_by: str = "system") -> List[dict]:
+    """整体卸载出厂规则集（可整体关闭）；返回逐条变更差异。"""
+    diffs = []
+    for rule_id in DEFAULT_SOC_RULE_IDS:
+        diff = rule_table.remove(rule_id, changed_by)
+        if diff:
+            diffs.append(diff)
+    return diffs
