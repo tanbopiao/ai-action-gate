@@ -1,0 +1,60 @@
+name: evolve
+on:
+  schedule:
+    - cron: "43 2 * * *"
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency:
+  group: evolve
+  cancel-in-progress: false
+jobs:
+  heartbeat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run tests
+        id: tests
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -v 2>&1 | tee test_output.txt
+          echo "exit=$?" >> $GITHUB_OUTPUT
+      - name: Append heartbeat ledger
+        run: |
+          python - <<'PY'
+          import json, datetime, pathlib, os
+          p = pathlib.Path("evolution/heartbeat.jsonl")
+          p.parent.mkdir(parents=True, exist_ok=True)
+          lines = p.read_text(encoding="utf-8").splitlines() if p.exists() else []
+          exit_code = "${{ steps.tests.outputs.exit }}"
+          out = pathlib.Path("test_output.txt")
+          tail = ""
+          if out.exists():
+              txt = out.read_text(encoding="utf-8", errors="replace").strip()
+              tail = txt.splitlines()[-1][:200] if txt else ""
+          entry = {
+              "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "run_url": os.environ.get("GITHUB_SERVER_URL", "") + "/" + os.environ.get("GITHUB_REPOSITORY", "") + "/actions/runs/" + os.environ.get("GITHUB_RUN_ID", ""),
+              "result": "pass" if exit_code == "0" else "fail",
+              "detail": tail,
+          }
+          lines.append(json.dumps(entry, ensure_ascii=False))
+          p.write_text("\n".join(lines[-400:]) + "\n", encoding="utf-8")
+          PY
+      - name: Commit ledger
+        run: |
+          git config user.name "evolve-bot"
+          git config user.email "evolve-bot@users.noreply.github.com"
+          git add evolution/heartbeat.jsonl
+          git diff --cached --quiet || git commit -m "evolve: daily heartbeat $(date -u +%F)"
+          git pull --rebase origin main || true
+          git push
+      - name: Fail on test failure
+        if: steps.tests.outputs.exit != '0'
+        run: exit 1
