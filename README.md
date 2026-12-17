@@ -8,6 +8,20 @@
 > 合规声明：本实现是社区实践工具，用于演示与自查，不是官方评估工具，
 > 不代表通过任何官方认证或评测。作者仅以「对齐标准的实践者」身份发布。
 
+
+## Agent 一键接入
+
+给智能体/Agent 用的最短路径：
+
+```bash
+# 1. 安装
+git clone https://github.com/tanbopiao/ai-action-gate.git && cd ai-action-gate
+
+# 3. 验证（从源码克隆本仓后）
+# 见 README 快速开始
+```
+
+完整自装手册（环境确认 → 安装 → 接入方式 → 验证 → 常见问题）见 **[docs/agent-setup.md](docs/agent-setup.md)**；何时用哪个组件见根目录 `SKILL.md`。
 ## 运行
 
 ```bash
