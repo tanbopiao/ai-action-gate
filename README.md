@@ -1,5 +1,10 @@
 # AI 动作分级授权与审批闸门 · 参考实现 v0.9
 
+[![PyPI](https://img.shields.io/pypi/v/ai-action-gate.svg)](https://pypi.org/project/ai-action-gate/)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
+简体中文 | [English](README.en.md)
+
 对齐《方案稿 AI 动作分级授权与审批闸门（SOC 场景）》v0.5 的参考实现：
 分级策略引擎 + 审批闸门 + 审计链闭环 + 三类参考算子（v0.6 补齐）＋ 合规报表指标聚合（v0.7 补齐）＋ 多写者审计层（v0.8 补齐）＋ 身份登记表等级对接（v0.9 补齐）。
 零外部依赖（仅 Python 标准库 + unittest），
